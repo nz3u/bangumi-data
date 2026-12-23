@@ -944,23 +944,58 @@ func (h *handler) getPersonCollaborationWith(c *gin.Context) {
 
 // ---- 单人作品（按职务分组） ----
 
+// castCharacter 出演职务对应的角色信息（仅 CV 类职务携带）。
+type castCharacter struct {
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	NameCN       string `json:"name_cn"`        // infobox 简体中文名，未填写时为空
+	CharType     int    `json:"char_type"`      // 角色在该条目中的类型：1 主角 / 2 配角 / 3 客串…，0 = 条目未收录该角色
+	CharTypeName string `json:"char_type_name"` // char_type 的中文名，0 时为空
+	CastType     int    `json:"cast_type"`      // 出演方式：0 CV / 2 演员 / 3 中配…
+	CastTypeName string `json:"cast_type_name"`
+}
+
+// personRole 单人作品中的一项职务；出演类职务（cv=true）附带角色信息。
+type personRole struct {
+	roleLabel
+	Character *castCharacter `json:"character,omitempty"`
+}
+
 // roleWork 单人参与的条目，roles 为该人物的全部职务（职位 id 已转常量文本）。
 type roleWork struct {
-	ID       int64       `json:"id"`
-	Name     string      `json:"name"`
-	NameCN   string      `json:"name_cn"`
-	Type     int         `json:"type"`
-	TypeName string      `json:"type_name"`
-	Date     string      `json:"date"`
-	Roles    []roleLabel `json:"roles"`
+	ID       int64        `json:"id"`
+	Name     string       `json:"name"`
+	NameCN   string       `json:"name_cn"`
+	Type     int          `json:"type"`
+	TypeName string       `json:"type_name"`
+	Date     string       `json:"date"`
+	Roles    []personRole `json:"roles"`
+}
+
+// appendPersonRole 追加去重后的职务。出演职务按角色而非文本去重：
+// 同一条目里可能有多个同名角色（如多个「母亲」），不能合并成一个。
+func appendPersonRole(list []personRole, role personRole) []personRole {
+	for _, r := range list {
+		if r.roleLabel != role.roleLabel {
+			continue
+		}
+		if r.Character == nil && role.Character == nil {
+			return list
+		}
+		if r.Character != nil && role.Character != nil && *r.Character == *role.Character {
+			return list
+		}
+	}
+	return append(list, role)
 }
 
 // getPersonRoles 「单人作品」页数据：人物简介 + 其参与的全部条目及职务。
 // 参与范围 = subject-persons 制作人员 ∪ person-characters 声优等出演。
 // 条目按日期倒序、同日按 id 倒序；前端按职务分组并做快速筛选。
+// 条目内制作职位在前、出演在后，出演角色按 主角→配角→客串… 及条目内角色顺序排列。
 //
 //	@Summary		单人作品
-//	@Description	人物参与的全部条目及职务（含 CV 出演，职位 id 已转常量文本）。
+//	@Description	人物参与的全部条目及职务（含 CV 出演，职位 id 已转常量文本）；出演职务附带 character：角色中文名、角色类型（主角/配角/客串等）与出演方式（CV/演员/中配等）。
 //	@Tags			人物合作
 //	@Produce		json
 //	@Param			id	path		integer	true	"人物 ID"
@@ -991,20 +1026,27 @@ func (h *handler) getPersonRoles(c *gin.Context) {
 			UNION
 			SELECT DISTINCT subject_id AS sid FROM person_characters WHERE person_id = ?
 		), detail AS (
-			SELECT sp.subject_id AS sid, sp.position AS position, 0 AS is_cv, '' AS char_name
+			SELECT sp.subject_id AS sid, sp.position AS position, 0 AS is_cv,
+				0 AS char_id, '' AS char_name, '' AS char_name_cn,
+				0 AS char_type, 0 AS char_order, 0 AS cast_type
 			FROM apps ap JOIN subject_persons sp ON sp.subject_id = ap.sid AND sp.person_id = ?
 			UNION ALL
-			SELECT pc.subject_id, -1, 1, COALESCE(ch.name, '')
+			SELECT pc.subject_id, -1, 1,
+				pc.character_id, COALESCE(ch.name, ''), COALESCE(ch.name_cn, ''),
+				COALESCE(sc.type, 0), COALESCE(sc."order", 0), pc.type
 			FROM apps ap2
 			JOIN person_characters pc ON pc.subject_id = ap2.sid AND pc.person_id = ?
 			LEFT JOIN characters ch ON ch.id = pc.character_id
+			LEFT JOIN subject_characters sc
+				ON sc.subject_id = pc.subject_id AND sc.character_id = pc.character_id
 		)
 		SELECT s.id, s.name, s.name_cn, s.type, s.date,
-			d.position, d.is_cv, d.char_name
+			d.position, d.is_cv, d.char_id, d.char_name, d.char_name_cn, d.char_type, d.cast_type
 		FROM apps ap
 		JOIN subjects s ON s.id = ap.sid
 		JOIN detail d ON d.sid = ap.sid
-		ORDER BY s.date DESC, s.id DESC`, id, id, id, id)
+		ORDER BY s.date DESC, s.id DESC,
+			d.is_cv, d.position, d.char_type = 0, d.char_type, d.char_order, d.char_id`, id, id, id, id)
 	if err != nil {
 		fail(c, 500, err.Error())
 		return
@@ -1019,9 +1061,10 @@ func (h *handler) getPersonRoles(c *gin.Context) {
 			stype              int64
 			position, isCv     int64
 			name, nameCN, date string
-			charName           string
+			char               castCharacter
 		)
-		if err := rows.Scan(&sid, &name, &nameCN, &stype, &date, &position, &isCv, &charName); err != nil {
+		if err := rows.Scan(&sid, &name, &nameCN, &stype, &date, &position, &isCv,
+			&char.ID, &char.Name, &char.NameCN, &char.CharType, &char.CastType); err != nil {
 			fail(c, 500, err.Error())
 			return
 		}
@@ -1032,19 +1075,23 @@ func (h *handler) getPersonRoles(c *gin.Context) {
 			items = append(items, &roleWork{
 				ID: sid, Name: name, NameCN: nameCN,
 				Type: int(stype), TypeName: h.cons.SubjectTypeCN(int(stype)),
-				Date: date, Roles: []roleLabel{},
+				Date: date, Roles: []personRole{},
 			})
 		}
-		label := roleLabel{Text: "", CV: isCv == 1}
-		if label.CV {
-			label.Text = "CV"
-			if charName != "" {
-				label.Text += "·" + charName
+		var role personRole
+		if isCv == 1 {
+			role.CV = true
+			role.Text = "CV"
+			if char.Name != "" {
+				role.Text += "·" + char.Name
 			}
+			char.CharTypeName = h.cons.SubjectCharTypes[char.CharType]
+			char.CastTypeName = h.cons.PersonRelationCN("prsn_cv", char.CastType)
+			role.Character = &char
 		} else {
-			label.Text = h.cons.StaffCN(int(stype), int(position))
+			role.Text = h.cons.StaffCN(int(stype), int(position))
 		}
-		items[it].Roles = appendRoleLabel(items[it].Roles, label)
+		items[it].Roles = appendPersonRole(items[it].Roles, role)
 	}
 	if err := rows.Err(); err != nil {
 		fail(c, 500, err.Error())

@@ -75,7 +75,7 @@ type Constants struct {
 	PersonTypes      map[int]string // 人物类型：1个人 2公司 3组合
 	CharacterRoles   map[int]string // 角色类型：1角色 2机体 3组织
 	EpisodeTypes     map[int]string // 章节类型：0正篇 1特别篇 2OP 3ED 4Trailer 5MAD 6其他
-	SubjectCharTypes map[int]string // 条目角色类型：1主角 2配角 3客串
+	SubjectCharTypes map[int]string // 条目角色类型：1主角 2配角 3客串 4闲角 5旁白 6声库
 }
 
 var (
@@ -224,7 +224,8 @@ func load(dir string) (*Constants, error) {
 		PersonTypes:      map[int]string{1: "个人", 2: "公司", 3: "组合"},
 		CharacterRoles:   map[int]string{1: "角色", 2: "机体", 3: "组织"},
 		EpisodeTypes:     map[int]string{0: "正篇", 1: "特别篇", 2: "OP", 3: "ED", 4: "Trailer", 5: "MAD", 6: "其他"},
-		SubjectCharTypes: map[int]string{1: "主角", 2: "配角", 3: "客串"},
+		// Archive 文档只列出 1~3，但实际导出含 4~6；含义取自 bangumi/server 的 characterStaffMap
+		SubjectCharTypes: map[int]string{1: "主角", 2: "配角", 3: "客串", 4: "闲角", 5: "旁白", 6: "声库"},
 	}
 
 	// 条目关联（subject_relations.yml）

@@ -5,6 +5,7 @@
  import Highlight from '../components/Highlight.svelte'
   import PersonSuggest from '../components/PersonSuggest.svelte'
   import PersonAvatar from '../components/PersonAvatar.svelte'
+  import CastRoles from '../components/CastRoles.svelte'
   import { openDetail } from '../lib/detail.svelte.js'
 
   let idInput = $state('')
@@ -81,8 +82,14 @@
     return { groups }
   }
 
-  function roleText(roles) {
-    return (roles ?? []).map((r) => r.text).join(' / ')
+  // 行内展示：制作职位为文本，出演职务交给 CastRoles 按角色类型排布
+  const staffText = (w) => (w.roles ?? []).filter((r) => !r.cv).map((r) => r.text).join(' / ')
+  const castOf = (w) => (w.roles ?? []).filter((r) => r.character)
+
+  // 单项职务的可检索字段：出演职务含角色中文名/原名、角色类型（主角…）与出演方式（CV…）
+  function roleFields(r) {
+    const c = r.character
+    return c ? [c.name_cn, c.name, c.char_type_name, c.cast_type_name] : [r.text]
   }
 
   // ---- 当前人物职位标签（与「人物合作」棋盘 self 侧口径一致） ----
@@ -136,7 +143,8 @@
   const tagOnCls = 'rounded-full bg-sakura-600 px-2.5 py-0.5 text-xs font-medium text-white hover:bg-sakura-500'
 
   // ---- 前端快速筛选 ----
-  // 搜索范围覆盖全部展示内容：分组名、职务、日期、标题（中文名/原名）、类型标签。
+  // 搜索范围覆盖全部展示内容：分组名、职务、角色（中文名/原名、主角/配角/客串等类型）、
+  // 日期、标题（中文名/原名）、类型标签。
   // 分组名命中时保留整组，否则仅保留行内命中的作品；无命中的分组隐藏。
   // 命中判定先走原文子串，未命中再尝试拼音全拼/首字母匹配（如 dy→导演）。
   // 职位筛选生效时：先在作品级过滤（posItems），再基于筛选结果重建分组。
@@ -147,16 +155,17 @@
     if (!q) return { ...base, matched: posItems.length }
     const hit = (text) =>
       String(text).toLowerCase().includes(q) || !!PinyinMatch.match(String(text), q)
-    const rowTextOf = (w) =>
-      [w.name_cn, w.name, w.date, w.type_name,
-        ...(w.roles ?? []).map((r) => r.text)].join('\n')
+    // 逐字段判定而非拼成一段文本：pinyin-match 会忽略空白，拼接后相邻字段的
+    // 末字与首字会凑成伪命中（如角色「千秋」+ 类型「主角」被 qz 命中）
+    const rowHit = (w) =>
+      [w.name_cn, w.name, w.date, w.type_name, ...(w.roles ?? []).flatMap(roleFields)].some(hit)
     let matched = 0
     const seen = new Set()
     const groups = base.groups
       .map((g) =>
         hit(g.label)
           ? g
-          : { ...g, works: g.works.filter((w) => hit(rowTextOf(w))) }
+          : { ...g, works: g.works.filter(rowHit) }
       )
       .filter((g) => g.works.length > 0)
     for (const g of groups) {
@@ -307,14 +316,14 @@
             <input
               class="input max-w-md"
               type="search"
-              placeholder="快速筛选：职位 / 标题 / 日期 / 类型 / 分组名…（支持拼音首字母）"
+              placeholder="快速筛选：角色 / 主角 / 职位 / 标题 / 日期…（支持拼音首字母）"
               title="支持中文或拼音首字母，如 dy→导演"
               bind:value={filter}
             />
             {#if filter.trim()}
               <button class="btn-mini" type="button" onclick={() => (filter = '')}>清除</button>
             {/if}
-            <span class="text-xs text-neutral-400">范围：分组、职务、日期、标题、类型</span>
+            <span class="text-xs text-neutral-400">范围：分组、职务、角色名、主角/配角/客串、日期、标题、类型</span>
           </div>
 
           {#if filtered && filtered.groups.length === 0}
@@ -330,15 +339,25 @@
                     </h3>
                   <div class="divide-y divide-neutral-100 dark:divide-white/[0.06]">
                     {#each g.works as w, i (w.id)}
-                      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2 ">
-                        <span class="shrink-0 text-xs tabular-nums text-neutral-400"><Highlight text={w.date || '—'} q={filter} scope="filter" /></span>
-                        <button type="button" onclick={() => openDetail('subject', w.id, w)} class="cursor-pointer min-w-0 truncate text-sm text-sakura-600 hover:underline dark:text-sakura-400"
-                          title="{w.date || ''} {w.type_name}"
-                        >{#if w.name_cn}<Highlight text={w.name_cn} q={filter} scope="filter" />{:else}<Highlight text={w.name} q={filter} scope="filter" />{/if}</button>
-                        <span class="chip shrink-0"><Highlight text={w.type_name} q={filter} scope="filter" /></span>
-                        <span class="ml-auto flex min-w-0 flex-wrap gap-x-2 text-xs text-neutral-500 dark:text-neutral-400">
-                          <span class="min-w-0 max-w-full truncate leading-7"><Highlight text={roleText(w.roles) || '—'} q={filter} scope="filter" /></span>
-                        </span>
+                      {@const staff = staffText(w)}
+                      {@const cast = castOf(w)}
+                      <div class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 px-4 py-2 lg:grid-cols-[5.25rem_minmax(0,1fr)_minmax(0,1fr)]">
+                        <span class="text-xs whitespace-nowrap tabular-nums text-neutral-400"><Highlight text={w.date || '—'} q={filter} scope="filter" /></span>
+                        <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <button type="button" onclick={() => openDetail('subject', w.id, w)} class="cursor-pointer min-w-0 text-left text-sm text-sakura-600 hover:underline dark:text-sakura-400"
+                            title="{w.date || ''} {w.type_name}"
+                          >{#if w.name_cn}<Highlight text={w.name_cn} q={filter} scope="filter" />{:else}<Highlight text={w.name} q={filter} scope="filter" />{/if}</button>
+                          <span class="chip shrink-0"><Highlight text={w.type_name} q={filter} scope="filter" /></span>
+                        </div>
+                        <!-- 职务列：宽屏固定在第三列左对齐便于纵向浏览，窄屏换到标题下方 -->
+                        <div class="col-start-2 grid min-w-0 gap-y-1 lg:col-start-3">
+                          {#if staff || cast.length === 0}
+                            <span class="text-xs text-neutral-500 dark:text-neutral-400"><Highlight text={staff || '—'} q={filter} scope="filter" /></span>
+                          {/if}
+                          {#if cast.length > 0}
+                            <CastRoles roles={cast} q={filter} />
+                          {/if}
+                        </div>
                       </div>
                     {/each}
                   </div>

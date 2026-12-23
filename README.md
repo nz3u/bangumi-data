@@ -87,7 +87,7 @@ docker compose up -d bangumi
 |---|---|---|
 | `/collaborations` | 人物合作 | 人物简介 + 合作人物棋盘（职位标签筛选、共同条目） |
 | `/pairworks` | 双人合作 | 两人物共同参与的条目及双方职务 |
-| `/singleworks` | 单人作品 | 单人物参与的全部条目，按职务分组，支持职位筛选 |
+| `/singleworks` | 单人作品 | 单人物参与的全部条目，按职务分组，支持职位筛选；出演作品展示对应角色的中文名（未收录时为原名）、主角/配角/客串等角色类型与出演方式（CV/演员/中配等），点击角色打开详情，快速筛选可直接检索角色名或「主角」 |
 | `/subjects` | 条目搜索 | 多条件筛选 + 分页；标签实时建议（普通标签与元标签合并检索，支持拼音首字母如 `xs`→小说、`qh`→奇幻）与多标签组合（`+必须包含,-必须排除`）；停顿 2s 自动搜索，标签框激活时需静默 3s |
 | `/episodes` | 章节搜索 | 章节级检索（表头含义同 Archive 的 episode 表）：关键词同时命中章节标题与所属条目标题（原名/中文名），支持条目 ID、作品类型、章节类型（正篇/SP/OP/ED…）、光盘、播出时间范围、排序；停顿 2s 自动搜索 |
 | `/persons` | 人物搜索 | 搜索建议（输入停顿 1s 自动执行） |
@@ -177,7 +177,7 @@ bangumi version                                               版本号
 | `GET /api/persons/:id/collaboration?page=&size=&positions_a=&positions_b=` | 「人物合作」页数据：人物简介 + 分页的合作人物及共同条目（含声优等，职位 id 已转常量文本）；`positions_a`/`positions_b` 为棋盘筛选的职位标签（`作品类型:职位id` 或 `cv`，逗号分隔多选，两组取交集） |
 | `GET /api/persons/:id/collaboration/positions` | 「人物合作」棋盘筛选职位标签：self = 当前人物在共同条目中的职位，other = 合作人物的职位（含 CV）；同名职位跨类型合并（key 为原始键逗号连接，可直接回传筛选），CV 有声优出演即计 |
 | `GET /api/persons/:id/collaboration/:other` | 双人合作：两人物共同参与的条目及双方职务（前端按职位双向合并分组展示） |
-| `GET /api/persons/:id/roles` | 「单人作品」页数据：人物参与的全部条目及职务（含 CV 出演，前端按职务分组） |
+| `GET /api/persons/:id/roles` | 「单人作品」页数据：人物参与的全部条目及职务（含 CV 出演，前端按职务分组）；出演职务附带 `character`：`id`/`name`/`name_cn`、`char_type`（1 主角 / 2 配角 / 3 客串 / 4 闲角 / 5 旁白 / 6 声库，0 = 条目未收录该角色）、`cast_type`（0 CV / 1 译配 / 2 演员 / 3 中配 / 4 日配 / 5 英配 / 6 韩配）及各自中文名 |
 | `GET /api/characters/search?q=&role=` | 角色搜索（q 归一化后匹配原名、infobox 简体中文名与别名（含罗马字，`Hirasawa Yui` 可命中「平泽唯」）；分级排序同上） |
 | `GET /api/characters/:id` | 角色详情（出演作品 + CV） |
 

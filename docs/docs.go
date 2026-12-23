@@ -1229,7 +1229,7 @@ const docTemplate = `{
         },
         "/api/persons/{id}/roles": {
             "get": {
-                "description": "人物参与的全部条目及职务（含 CV 出演，职位 id 已转常量文本）。",
+                "description": "人物参与的全部条目及职务（含 CV 出演，职位 id 已转常量文本）；出演职务附带 character：角色中文名、角色类型（主角/配角/客串等）与出演方式（CV/演员/中配等）。",
                 "produces": [
                     "application/json"
                 ],
@@ -2071,6 +2071,36 @@ const docTemplate = `{
                 }
             }
         },
+        "api.castCharacter": {
+            "type": "object",
+            "properties": {
+                "cast_type": {
+                    "description": "出演方式：0 CV / 2 演员 / 3 中配…",
+                    "type": "integer"
+                },
+                "cast_type_name": {
+                    "type": "string"
+                },
+                "char_type": {
+                    "description": "角色在该条目中的类型：1 主角 / 2 配角 / 3 客串…，0 = 条目未收录该角色",
+                    "type": "integer"
+                },
+                "char_type_name": {
+                    "description": "char_type 的中文名，0 时为空",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "name_cn": {
+                    "description": "infobox 简体中文名，未填写时为空",
+                    "type": "string"
+                }
+            }
+        },
         "api.characterBrief": {
             "type": "object",
             "properties": {
@@ -2897,6 +2927,21 @@ const docTemplate = `{
                 }
             }
         },
+        "api.personRole": {
+            "type": "object",
+            "properties": {
+                "character": {
+                    "$ref": "#/definitions/api.castCharacter"
+                },
+                "cv": {
+                    "type": "boolean"
+                },
+                "text": {
+                    "description": "职位中文名 / CV·角色名",
+                    "type": "string"
+                }
+            }
+        },
         "api.personSearchData": {
             "type": "object",
             "properties": {
@@ -3036,7 +3081,7 @@ const docTemplate = `{
                 "roles": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/api.roleLabel"
+                        "$ref": "#/definitions/api.personRole"
                     }
                 },
                 "type": {
